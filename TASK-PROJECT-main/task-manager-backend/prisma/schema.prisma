@@ -1,0 +1,167 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  name      String
+  password  String
+  courses   Course[] // A user can have many courses
+  projects  ProjectMember[]
+  comments  Comment[]
+  githubId          String?  @unique
+  githubAccessToken String?
+}
+
+// REMOVED: Session model - we use connect-pg-simple instead
+
+model Project {
+  id          Int      @id @default(autoincrement())
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  // A project has many members (users) and many tasks
+  members     ProjectMember[]
+  tasks       Task[]
+  githubRepo  String? // e.g., "username/repo-name"
+}
+
+// NEW: The "join table" for the many-to-many relationship
+model ProjectMember {
+  id        Int      @id @default(autoincrement())
+  role      String   @default("MEMBER") // e.g., "MEMBER", "ADMIN"
+  user      User     @relation(fields: [userId], references: [id])
+  userId    Int
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId Int
+
+  @@unique([userId, projectId]) // A user can only join a project once
+}
+
+model Course {
+  id           Int             @id @default(autoincrement())
+  courseCode   String
+  title        String
+  instructor   String?
+  credits      Float?
+
+  courseType   CourseType @default(THEORY_ONLY)
+  cie1         Float?
+  cie2         Float?
+  cie3         Float?
+  aat          Float?
+  see          Float?
+  lab          Float?
+  
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       Int
+  
+  // These are for the simple deadline/task tracker, not the final grade
+  tasks        Task[]
+  gradableItems GradableItem[]
+  resources    Resource[]
+  schedules    Schedule[]
+}
+
+enum CourseType {
+  THEORY_ONLY
+  THEORY_WITH_LAB
+}
+
+// Replaces the old "Task" model's direct link to User
+model Task {
+  id          Int      @id @default(autoincrement())
+  title       String
+  description String?
+  completed   Boolean  @default(false)
+  dueDate     DateTime?
+  
+  // A task can belong to a personal course OR a collaborative project
+  course      Course?   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId    Int?
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId   Int?
+  
+  // NEW: Add a status for the Kanban board
+  status      String   @default("TODO") // e.g., "TODO", "IN_PROGRESS", "DONE"
+
+  comments  Comment[]
+}
+
+model Comment {
+  id        Int      @id @default(autoincrement())
+  content   String
+  createdAt DateTime @default(now())
+
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  taskId    Int
+
+  author    User     @relation(fields: [authorId], references: [id])
+  authorId  Int
+}
+
+// For assignments, exams, quizzes, etc.
+model GradableItem {
+  id            Int      @id @default(autoincrement())
+  title         String
+  type          ItemType @default(ASSIGNMENT)
+  dueDate       DateTime
+  weightage     Float? // e.g., 0.30 for 30%
+  gradeAchieved Float? // The score the student received
+  course        Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId      Int
+}
+
+// For notes, links, and files
+model Resource {
+  id       Int          @id @default(autoincrement())
+  title    String
+  type     ResourceType @default(LINK)
+  content  String // URL for links, Markdown content for notes, file path for uploads
+  course   Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId Int
+}
+
+// For the weekly timetable
+model Schedule {
+  id        Int       @id @default(autoincrement())
+  dayOfWeek Day
+  startTime String // e.g., "14:00"
+  endTime   String // e.g., "15:30"
+  location  String?
+  course    Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId  Int
+}
+
+enum ItemType {
+  ASSIGNMENT
+  QUIZ
+  MIDTERM
+  FINAL_EXAM
+  LAB
+  PROJECT
+}
+
+enum ResourceType {
+  LINK
+  NOTE
+  FILE
+}
+
+enum Day {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
